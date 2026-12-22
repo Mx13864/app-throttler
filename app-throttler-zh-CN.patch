@@ -1,0 +1,1673 @@
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/domain/model/Scenario.kt b/app/src/main/kotlin/com/rangandale/appthrottler/domain/model/Scenario.kt
+index c4a1ae7..2c29ff1 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/domain/model/Scenario.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/domain/model/Scenario.kt
+@@ -38,7 +38,7 @@ fun ThrottleProfile.asStep(seconds: Int) = ScenarioStep(name, params, seconds)
+ 
+ object BuiltInScenarios {
+     val trainTunnel = Scenario(
+-        name = "Train through a tunnel",
++        name = "列车过隧道",
+         steps = listOf(
+             PresetProfiles.fourG.asStep(30),
+             PresetProfiles.twoG.asStep(20),
+@@ -48,7 +48,7 @@ object BuiltInScenarios {
+     )
+ 
+     val elevator = Scenario(
+-        name = "Elevator ride",
++        name = "电梯场景",
+         steps = listOf(
+             PresetProfiles.fourG.asStep(15),
+             PresetProfiles.offline.asStep(20),
+@@ -57,7 +57,7 @@ object BuiltInScenarios {
+     )
+ 
+     val flakyWifi = Scenario(
+-        name = "Flaky Wi-Fi",
++        name = "不稳定 Wi-Fi",
+         steps = listOf(
+             PresetProfiles.slowWifi.asStep(20),
+             PresetProfiles.congestedWifi.asStep(20),
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/domain/model/ThrottleProfile.kt b/app/src/main/kotlin/com/rangandale/appthrottler/domain/model/ThrottleProfile.kt
+index e402f0d..96c99a0 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/domain/model/ThrottleProfile.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/domain/model/ThrottleProfile.kt
+@@ -47,7 +47,7 @@ object PresetProfiles {
+     )
+ 
+     val slowWifi = ThrottleProfile(
+-        name = "Slow Wi-Fi",
++        name = "慢速 Wi-Fi",
+         downloadSpeedKbps = 1_024,
+         uploadSpeedKbps = 512,
+         latencyMs = 50,
+@@ -69,7 +69,7 @@ object PresetProfiles {
+     )
+ 
+     val satellite = ThrottleProfile(
+-        name = "Satellite",
++        name = "卫星网络",
+         downloadSpeedKbps = 5_000,
+         uploadSpeedKbps = 1_000,
+         latencyMs = 600,
+@@ -80,7 +80,7 @@ object PresetProfiles {
+     )
+ 
+     val congestedWifi = ThrottleProfile(
+-        name = "Congested Wi-Fi",
++        name = "拥塞 Wi-Fi",
+         downloadSpeedKbps = 2_000,
+         uploadSpeedKbps = 1_000,
+         latencyMs = 150,
+@@ -92,7 +92,7 @@ object PresetProfiles {
+ 
+     /** No connectivity: every packet is lost, so requests time out rather than fail fast. */
+     val offline = ThrottleProfile(
+-        name = "Offline",
++        name = "离线",
+         downloadSpeedKbps = 0,
+         uploadSpeedKbps = 0,
+         latencyMs = 0,
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/Formatters.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/Formatters.kt
+index 4d30a06..ab841ae 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/Formatters.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/Formatters.kt
+@@ -9,7 +9,7 @@ import kotlin.math.pow
+ import kotlin.math.roundToInt
+ 
+ /** A configured speed limit, where 0 means no limit. */
+-fun formatSpeedLimit(kbps: Int): String = if (kbps <= 0) "Unlimited" else formatKbps(kbps.toDouble())
++fun formatSpeedLimit(kbps: Int): String = if (kbps <= 0) "不限速" else formatKbps(kbps.toDouble())
+ 
+ /** A measured transfer rate. */
+ fun formatRate(bytesPerSecond: Long): String = formatKbps(bytesPerSecond * 8 / 1000.0)
+@@ -41,9 +41,9 @@ fun formatDuration(durationMs: Long): String {
+     val minutes = (totalSeconds % 3600) / 60
+     val seconds = totalSeconds % 60
+     return when {
+-        hours > 0 -> "${hours}h ${minutes}m ${seconds}s"
+-        minutes > 0 -> "${minutes}m ${seconds}s"
+-        else -> "${seconds}s"
++        hours > 0 -> "${hours} 小时 ${minutes} 分 ${seconds} 秒"
++        minutes > 0 -> "${minutes} 分 ${seconds} 秒"
++        else -> "${seconds} 秒"
+     }
+ }
+ 
+@@ -68,7 +68,7 @@ fun formatPacketLoss(percent: Float): String = "${String.format(Locale.US, "%.1f
+ 
+ fun ThrottleParams.summary(): String =
+     "↓ ${formatSpeedLimit(downloadSpeedKbps)} · ↑ ${formatSpeedLimit(uploadSpeedKbps)} · " +
+-        "${formatLatency(latencyMs, jitterMs)} · ${formatPacketLoss(packetLossPercent)} loss"
++        "${formatLatency(latencyMs, jitterMs)} · ${formatPacketLoss(packetLossPercent)} 丢包"
+ 
+ private fun trimmed(value: Double): String =
+     String.format(Locale.US, "%.1f", value).removeSuffix(".0")
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/components/RateChart.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/components/RateChart.kt
+index 57539db..ae8700d 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/components/RateChart.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/components/RateChart.kt
+@@ -34,9 +34,9 @@ fun RateChart(samples: List<RateSample>, capacity: Int, modifier: Modifier = Mod
+     Card(modifier = modifier) {
+         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+-                Text(text = "Last minute", style = MaterialTheme.typography.titleMedium)
++                Text(text = "最近一分钟", style = MaterialTheme.typography.titleMedium)
+                 Text(
+-                    text = "peak ${formatRate(peak)}",
++                    text = "峰值 ${formatRate(peak)}",
+                     style = MaterialTheme.typography.bodySmall,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+@@ -45,7 +45,7 @@ fun RateChart(samples: List<RateSample>, capacity: Int, modifier: Modifier = Mod
+                 modifier = Modifier
+                     .fillMaxWidth()
+                     .height(96.dp)
+-                    .semantics { contentDescription = "Transfer rate over the last minute, peak ${formatRate(peak)}" },
++                    .semantics { contentDescription = "最近一分钟的传输速率，峰值 ${formatRate(peak)}" },
+             ) {
+                 drawLine(gridColor, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.dp.toPx())
+                 drawLine(gridColor, Offset(0f, 0f), Offset(size.width, 0f), strokeWidth = 1.dp.toPx())
+@@ -55,8 +55,8 @@ fun RateChart(samples: List<RateSample>, capacity: Int, modifier: Modifier = Mod
+                 }
+             }
+             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+-                Text(text = "— Download", style = MaterialTheme.typography.labelMedium, color = downloadColor)
+-                Text(text = "— Upload", style = MaterialTheme.typography.labelMedium, color = uploadColor)
++                Text(text = "— 下行", style = MaterialTheme.typography.labelMedium, color = downloadColor)
++                Text(text = "— 上行", style = MaterialTheme.typography.labelMedium, color = uploadColor)
+             }
+         }
+     }
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/AppListScreen.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/AppListScreen.kt
+index cdead98..716b08f 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/AppListScreen.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/AppListScreen.kt
+@@ -80,20 +80,20 @@ fun AppListScreen(
+             .padding(start = 24.dp, end = 24.dp, top = 24.dp),
+         verticalArrangement = Arrangement.spacedBy(12.dp),
+     ) {
+-        Text(text = "Apps", style = MaterialTheme.typography.headlineLarge)
++        Text(text = "应用", style = MaterialTheme.typography.headlineLarge)
+         Row(
+             modifier = Modifier.fillMaxWidth(),
+             horizontalArrangement = Arrangement.SpaceBetween,
+             verticalAlignment = Alignment.CenterVertically,
+         ) {
+             Text(
+-                text = "Only selected apps go through the VPN. ${selected.size} selected" +
+-                    (if (blockedCount > 0) ", $blockedCount blocked." else "."),
++                text = "只有选中的应用走 VPN。已选 ${selected.size} 个" +
++                    (if (blockedCount > 0) "，其中 $blockedCount 个已封禁。" else "。"),
+                 modifier = Modifier.weight(1f),
+                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+             )
+             TextButton(onClick = vpnViewModel::clearSelectedApps, enabled = selected.isNotEmpty()) {
+-                Text("Clear")
++                Text("清空")
+             }
+         }
+ 
+@@ -101,12 +101,12 @@ fun AppListScreen(
+             value = uiState.query,
+             onValueChange = appListViewModel::setQuery,
+             modifier = Modifier.fillMaxWidth(),
+-            placeholder = { Text("Search apps…") },
++            placeholder = { Text("搜索应用…") },
+             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+             trailingIcon = {
+                 if (uiState.query.isNotEmpty()) {
+                     IconButton(onClick = { appListViewModel.setQuery("") }) {
+-                        Icon(Icons.Default.Close, contentDescription = "Clear search")
++                        Icon(Icons.Default.Close, contentDescription = "清空搜索")
+                     }
+                 }
+             },
+@@ -125,7 +125,7 @@ fun AppListScreen(
+                 FilterChip(
+                     selected = uiState.sortOrder != AppSortOrder.NAME,
+                     onClick = { sortMenuOpen = true },
+-                    label = { Text("Sort: ${uiState.sortOrder.label}") },
++                    label = { Text("排序：${uiState.sortOrder.label}") },
+                 )
+                 DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                     AppSortOrder.entries.forEach { order ->
+@@ -142,7 +142,7 @@ fun AppListScreen(
+             FilterChip(
+                 selected = uiState.selectedOnly,
+                 onClick = { appListViewModel.setSelectedOnly(!uiState.selectedOnly) },
+-                label = { Text("Selected only") },
++                label = { Text("只看已选") },
+             )
+         }
+ 
+@@ -153,7 +153,7 @@ fun AppListScreen(
+                 verticalAlignment = Alignment.CenterVertically,
+             ) {
+                 Text(
+-                    text = "${apps.size} shown",
++                    text = "显示 ${apps.size} 个",
+                     style = MaterialTheme.typography.bodySmall,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+@@ -162,13 +162,13 @@ fun AppListScreen(
+                         onClick = { vpnViewModel.selectApps(shownPackages) },
+                         enabled = shownPackages.any { it !in selectedSet },
+                     ) {
+-                        Text("Select all shown")
++                        Text("全选当前列表")
+                     }
+                     TextButton(
+                         onClick = { vpnViewModel.clearApps(shownPackages) },
+                         enabled = shownPackages.any { it in selectedSet },
+                     ) {
+-                        Text("Clear shown")
++                        Text("取消当前选择")
+                     }
+                 }
+             }
+@@ -181,10 +181,10 @@ fun AppListScreen(
+             apps.isEmpty() -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                 Text(
+                     text = when {
+-                        uiState.apps.isEmpty() -> "No apps found"
+-                        uiState.selectedOnly && uiState.query.isBlank() -> "No selected apps"
+-                        uiState.selectedOnly -> "No selected apps match \"${uiState.query}\""
+-                        else -> "No apps match \"${uiState.query}\""
++                        uiState.apps.isEmpty() -> "没有找到应用"
++                        uiState.selectedOnly && uiState.query.isBlank() -> "还没有选中的应用"
++                        uiState.selectedOnly -> "没有匹配「${uiState.query}」的已选应用"
++                        else -> "没有匹配「${uiState.query}」的应用"
+                     },
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+@@ -248,23 +248,23 @@ private fun AppRuleControls(
+         FilterChip(
+             selected = rule.block,
+             onClick = { onRuleChange { it.copy(block = !it.block) } },
+-            label = { Text("Block") },
++            label = { Text("封禁") },
+         )
+         if (rule.block) {
+             FilterChip(
+                 selected = rule.blockOnWifi,
+                 onClick = { onRuleChange { it.copy(blockOnWifi = !it.blockOnWifi).orUnblocked() } },
+-                label = { Text("On Wi-Fi") },
++                label = { Text("Wi-Fi 下") },
+             )
+             FilterChip(
+                 selected = rule.blockOnMobile,
+                 onClick = { onRuleChange { it.copy(blockOnMobile = !it.blockOnMobile).orUnblocked() } },
+-                label = { Text("On mobile data") },
++                label = { Text("移动数据下") },
+             )
+             FilterChip(
+                 selected = rule.onlyWhenScreenOff,
+                 onClick = { onRuleChange { it.copy(onlyWhenScreenOff = !it.onlyWhenScreenOff) } },
+-                label = { Text("Only when screen is off") },
++                label = { Text("仅息屏时") },
+             )
+         } else {
+             var menuOpen by remember { mutableStateOf(false) }
+@@ -272,11 +272,11 @@ private fun AppRuleControls(
+                 FilterChip(
+                     selected = rule.throttle != null,
+                     onClick = { menuOpen = true },
+-                    label = { Text(rule.throttleName?.let { "Throttle: $it" } ?: "Throttle: session settings") },
++                    label = { Text(rule.throttleName?.let { "限速：$it" } ?: "限速：会话设置") },
+                 )
+                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                     DropdownMenuItem(
+-                        text = { Text("Session settings") },
++                        text = { Text("会话设置") },
+                         onClick = { onProfileChange(null); menuOpen = false },
+                     )
+                     profiles.forEach { profile ->
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/ConnectionsScreen.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/ConnectionsScreen.kt
+index 4217a03..95fdacf 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/ConnectionsScreen.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/ConnectionsScreen.kt
+@@ -70,7 +70,7 @@ fun ConnectionsScreen(
+     ) {
+         if (!ThrottleVpnService.canAttributeFlows) {
+             Text(
+-                text = "Connections cannot be matched to apps before Android 10, so they are all listed as \"Unknown app\".",
++                text = "Android 10 之前无法把连接归属到应用，因此全部显示为「未知应用」。",
+                 style = MaterialTheme.typography.bodySmall,
+                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+             )
+@@ -90,7 +90,7 @@ fun ConnectionsScreen(
+             value = uiState.query,
+             onValueChange = viewModel::setQuery,
+             modifier = Modifier.fillMaxWidth(),
+-            placeholder = { Text("Search app, host, address or port") },
++            placeholder = { Text("搜索应用、域名、地址或端口") },
+             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+             singleLine = true,
+         )
+@@ -104,11 +104,11 @@ fun ConnectionsScreen(
+                 FilterChip(
+                     selected = uiState.appFilter != null,
+                     onClick = { appMenuOpen = true },
+-                    label = { Text(uiState.apps.firstOrNull { it.uid == uiState.appFilter }?.label ?: "All apps") },
++                    label = { Text(uiState.apps.firstOrNull { it.uid == uiState.appFilter }?.label ?: "所有应用") },
+                 )
+                 DropdownMenu(expanded = appMenuOpen, onDismissRequest = { appMenuOpen = false }) {
+                     DropdownMenuItem(
+-                        text = { Text("All apps") },
++                        text = { Text("所有应用") },
+                         onClick = { viewModel.setAppFilter(null); appMenuOpen = false },
+                     )
+                     uiState.apps.forEach { app ->
+@@ -122,14 +122,14 @@ fun ConnectionsScreen(
+             FilterChip(
+                 selected = uiState.blockedOnly,
+                 onClick = { viewModel.setBlockedOnly(!uiState.blockedOnly) },
+-                label = { Text("Blocked only") },
++                label = { Text("仅已封禁") },
+             )
+         }
+ 
+         if (uiState.connections.isEmpty()) {
+             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                 Text(
+-                    text = if (vpnRunning) "No matching connections yet" else "Start the VPN to see the connections your apps make",
++                    text = if (vpnRunning) "还没有匹配的连接" else "启动 VPN 后可看到应用建立的连接",
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+             }
+@@ -176,23 +176,23 @@ private fun CaptureBar(
+     ) {
+         Text(
+             text = when {
+-                capture.active -> "Capturing${filteredApp?.let { " $it" }.orEmpty()}: ${capture.packets} packets, ${formatBytes(capture.bytes)}" +
+-                    if (capture.dropped > 0) " (${capture.dropped} missed)" else ""
++                capture.active -> "正在抓包${filteredApp?.let { " $it" }.orEmpty()}：${capture.packets} 个包，${formatBytes(capture.bytes)}" +
++                    if (capture.dropped > 0) "（漏抓 ${capture.dropped} 个）" else ""
+                 capture.error != null -> capture.error
+-                capture.packets > 0 -> "Saved ${capture.packets} packets, ${formatBytes(capture.bytes)}"
+-                else -> "Save traffic to a .pcap file for Wireshark"
++                capture.packets > 0 -> "已保存 ${capture.packets} 个包，${formatBytes(capture.bytes)}"
++                else -> "把流量保存为 .pcap 文件，可用 Wireshark 打开"
+             },
+             modifier = Modifier.weight(1f),
+             style = MaterialTheme.typography.bodySmall,
+             color = if (capture.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+         )
+         if (capture.active) {
+-            Button(onClick = onStop) { Text("Stop capture") }
++            Button(onClick = onStop) { Text("停止抓包") }
+         } else {
+             OutlinedButton(
+                 onClick = { picker.launch("capture-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.pcap") },
+                 enabled = vpnRunning,
+-            ) { Text("Capture") }
++            ) { Text("开始抓包") }
+         }
+         OutlinedButton(
+             onClick = { csvPicker.launch("connections-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.csv") },
+@@ -247,10 +247,10 @@ private fun ConnectionRow(connection: ConnectionUi, onClick: () -> Unit) {
+ private fun hostAndPort(host: String, port: Int): String = if (':' in host) "[$host]:$port" else "$host:$port"
+ 
+ private fun stateLabel(connection: ConnectionUi): String = when (connection.state) {
+-    FlowState.OPEN -> "Open"
+-    FlowState.CLOSED -> "Closed"
+-    FlowState.FAILED -> "Failed"
+-    FlowState.BLOCKED -> if (connection.attempts > 1) "Blocked ×${connection.attempts}" else "Blocked"
++    FlowState.OPEN -> "进行中"
++    FlowState.CLOSED -> "已关闭"
++    FlowState.FAILED -> "失败"
++    FlowState.BLOCKED -> if (connection.attempts > 1) "已拦截 ×${connection.attempts}" else "已拦截"
+ }
+ 
+ @Composable
+@@ -267,23 +267,23 @@ private fun ConnectionDetails(
+         title = { Text(connection.destination, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+         text = {
+             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+-                DetailRow("App", connection.appLabel)
+-                connection.packageName?.let { DetailRow("Package", it) }
+-                DetailRow("Address", hostAndPort(connection.address, connection.port))
+-                DetailRow("Protocol", connection.protocol)
+-                DetailRow("Status", stateLabel(connection))
+-                connection.blockReason?.let { DetailRow("Reason", it) }
+-                DetailRow("Received", formatBytes(connection.bytesDown))
+-                DetailRow("Sent", formatBytes(connection.bytesUp))
+-                DetailRow("Started", formatClockTime(connection.startMs))
+-                if (connection.endMs > 0) DetailRow(if (connection.state == FlowState.BLOCKED) "Last attempt" else "Ended", formatClockTime(connection.endMs))
++                DetailRow("应用", connection.appLabel)
++                connection.packageName?.let { DetailRow("包名", it) }
++                DetailRow("地址", hostAndPort(connection.address, connection.port))
++                DetailRow("协议", connection.protocol)
++                DetailRow("状态", stateLabel(connection))
++                connection.blockReason?.let { DetailRow("原因", it) }
++                DetailRow("接收", formatBytes(connection.bytesDown))
++                DetailRow("发送", formatBytes(connection.bytesUp))
++                DetailRow("开始", formatClockTime(connection.startMs))
++                if (connection.endMs > 0) DetailRow(if (connection.state == FlowState.BLOCKED) "最后一次尝试" else "结束", formatClockTime(connection.endMs))
+             }
+         },
+-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
++        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+         dismissButton = {
+             Row {
+-                if (connection.packageName != null) TextButton(onClick = onBlockApp) { Text("Block app") }
+-                if (hasHostName) TextButton(onClick = onBlockHost) { Text("Block host") }
++                if (connection.packageName != null) TextButton(onClick = onBlockApp) { Text("封禁应用") }
++                if (hasHostName) TextButton(onClick = onBlockHost) { Text("封禁域名") }
+             }
+         },
+     )
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/HistoryScreen.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/HistoryScreen.kt
+index 7dd0f5d..113d258 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/HistoryScreen.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/HistoryScreen.kt
+@@ -69,9 +69,9 @@ fun HistoryScreen(
+             verticalAlignment = Alignment.CenterVertically,
+         ) {
+             val statusText = when (uiState.selectedIds.size) {
+-                0 -> "Select two sessions to compare"
+-                1 -> "Select one more session to compare"
+-                else -> "Comparing 2 sessions"
++                0 -> "选择两个会话进行对比"
++                1 -> "再选一个会话即可对比"
++                else -> "正在对比 2 个会话"
+             }
+             Text(
+                 text = statusText,
+@@ -81,12 +81,12 @@ fun HistoryScreen(
+             Row {
+                 if (uiState.selectedIds.isNotEmpty()) {
+                     TextButton(onClick = viewModel::clearSelection) {
+-                        Text("Clear selection")
++                        Text("清除选择")
+                     }
+                 }
+                 if (uiState.sessions.isNotEmpty()) {
+                     TextButton(onClick = viewModel::clearHistory) {
+-                        Text("Clear all")
++                        Text("清空全部")
+                     }
+                 }
+             }
+@@ -98,7 +98,7 @@ fun HistoryScreen(
+                 contentAlignment = Alignment.Center,
+             ) {
+                 Text(
+-                    text = "No recorded sessions yet.\nStart and stop the VPN to save a session summary.",
++                    text = "还没有记录会话。\n启动再停止 VPN 即可保存一次会话记录。",
+                     style = MaterialTheme.typography.bodyMedium,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+@@ -152,13 +152,13 @@ private fun ComparisonDeltaCard(comparison: SessionComparison) {
+             verticalArrangement = Arrangement.spacedBy(6.dp),
+         ) {
+             Text(
+-                text = "Run Comparison (A → B)",
++                text = "运行对比（A → B）",
+                 style = MaterialTheme.typography.titleMedium,
+                 fontWeight = FontWeight.SemiBold,
+             )
+             Text(
+-                text = "A: ${baseline.profileName.ifBlank { "Custom" }} (${formatSessionTimestamp(baseline.startTimeMs)})\n" +
+-                    "B: ${current.profileName.ifBlank { "Custom" }} (${formatSessionTimestamp(current.startTimeMs)})",
++                text = "A: ${baseline.profileName.ifBlank { "自定义" }} (${formatSessionTimestamp(baseline.startTimeMs)})\n" +
++                    "B: ${current.profileName.ifBlank { "自定义" }} (${formatSessionTimestamp(current.startTimeMs)})",
+                 style = MaterialTheme.typography.bodySmall,
+                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+             )
+@@ -167,37 +167,37 @@ private fun ComparisonDeltaCard(comparison: SessionComparison) {
+ 
+             DeltaHeaderRow()
+             DeltaMetricRow(
+-                label = "Duration",
++                label = "时长",
+                 a = formatDuration(baseline.durationMs),
+                 b = formatDuration(current.durationMs),
+                 delta = formatSignedDuration(comparison.durationDeltaMs),
+             )
+             DeltaMetricRow(
+-                label = "Download",
++                label = "下行",
+                 a = formatBytes(baseline.bytesDown),
+                 b = formatBytes(current.bytesDown),
+                 delta = formatSignedBytes(comparison.bytesDownDelta),
+             )
+             DeltaMetricRow(
+-                label = "Upload",
++                label = "上行",
+                 a = formatBytes(baseline.bytesUp),
+                 b = formatBytes(current.bytesUp),
+                 delta = formatSignedBytes(comparison.bytesUpDelta),
+             )
+             DeltaMetricRow(
+-                label = "Total",
++                label = "合计",
+                 a = formatBytes(baseline.totalBytes),
+                 b = formatBytes(current.totalBytes),
+                 delta = formatSignedBytes(comparison.totalBytesDelta),
+             )
+             DeltaMetricRow(
+-                label = "Blocked",
++                label = "拦截",
+                 a = baseline.blockedAttempts.toString(),
+                 b = current.blockedAttempts.toString(),
+                 delta = formatSignedCount(comparison.blockedDelta),
+             )
+             DeltaMetricRow(
+-                label = "Errors",
++                label = "错误",
+                 a = baseline.errorCount.toString(),
+                 b = current.errorCount.toString(),
+                 delta = formatSignedCount(comparison.errorDelta),
+@@ -206,14 +206,14 @@ private fun ComparisonDeltaCard(comparison: SessionComparison) {
+             if (comparison.hostChanges.isNotEmpty()) {
+                 HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
+                 Text(
+-                    text = "Top-host changes",
++                    text = "主要域名变化",
+                     style = MaterialTheme.typography.labelLarge,
+                     fontWeight = FontWeight.SemiBold,
+                 )
+                 comparison.hostChanges.take(10).forEach { hostDelta ->
+                     val statusTag = when (hostDelta.status) {
+-                        HostChangeStatus.NEW -> "NEW"
+-                        HostChangeStatus.REMOVED -> "REMOVED"
++                        HostChangeStatus.NEW -> "新增"
++                        HostChangeStatus.REMOVED -> "移除"
+                         HostChangeStatus.CHANGED -> formatSignedBytes(hostDelta.bytesDelta)
+                         HostChangeStatus.UNCHANGED -> "0 B"
+                     }
+@@ -243,10 +243,10 @@ private fun ComparisonDeltaCard(comparison: SessionComparison) {
+ @Composable
+ private fun DeltaHeaderRow() {
+     Row(modifier = Modifier.fillMaxWidth()) {
+-        Text("Metric", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
+-        Text("Run A", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+-        Text("Run B", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+-        Text("Delta", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
++        Text("指标", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
++        Text("运行 A", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
++        Text("运行 B", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
++        Text("差值", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+     }
+ }
+ 
+@@ -296,7 +296,7 @@ private fun SessionSummaryRow(
+                 verticalArrangement = Arrangement.spacedBy(2.dp),
+             ) {
+                 Text(
+-                    text = "${session.profileName.ifBlank { "Custom" }} • ${formatSessionTimestamp(session.startTimeMs)}",
++                    text = "${session.profileName.ifBlank { "自定义" }} • ${formatSessionTimestamp(session.startTimeMs)}",
+                     style = MaterialTheme.typography.titleSmall,
+                     maxLines = 1,
+                     overflow = TextOverflow.Ellipsis,
+@@ -307,13 +307,13 @@ private fun SessionSummaryRow(
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+                 Text(
+-                    text = "${session.blockedAttempts} blocked · ${session.errorCount} errors · ${session.topHosts.size} hosts",
++                    text = "拦截 ${session.blockedAttempts} · 错误 ${session.errorCount} · 域名 ${session.topHosts.size}",
+                     style = MaterialTheme.typography.bodySmall,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+             }
+             IconButton(onClick = onDelete) {
+-                Icon(Icons.Default.Delete, contentDescription = "Delete session")
++                Icon(Icons.Default.Delete, contentDescription = "删除会话")
+             }
+         }
+     }
+@@ -328,7 +328,7 @@ private fun SessionDetailDialog(
+         onDismissRequest = onDismiss,
+         title = {
+             Text(
+-                text = session.profileName.ifBlank { "Custom" },
++                text = session.profileName.ifBlank { "自定义" },
+                 maxLines = 1,
+                 overflow = TextOverflow.Ellipsis,
+             )
+@@ -350,7 +350,7 @@ private fun SessionDetailDialog(
+ 
+                 if (session.appTotals.isNotEmpty()) {
+                     Spacer(Modifier.height(4.dp))
+-                    Text("Per-app totals", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
++                    Text("按应用合计", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                     session.appTotals.forEach { app ->
+                         Row(
+                             modifier = Modifier.fillMaxWidth(),
+@@ -374,7 +374,7 @@ private fun SessionDetailDialog(
+ 
+                 if (session.topHosts.isNotEmpty()) {
+                     Spacer(Modifier.height(4.dp))
+-                    Text("Top hosts", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
++                    Text("主要域名", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                     session.topHosts.forEach { host ->
+                         Row(
+                             modifier = Modifier.fillMaxWidth(),
+@@ -399,7 +399,7 @@ private fun SessionDetailDialog(
+         },
+         confirmButton = {
+             TextButton(onClick = onDismiss) {
+-                Text("Close")
++                Text("关闭")
+             }
+         },
+     )
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/HomeScreen.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/HomeScreen.kt
+index b62e20a..aeb5398 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/HomeScreen.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/HomeScreen.kt
+@@ -86,9 +86,9 @@ fun HomeScreen(
+         )
+         Text(
+             text = when {
+-                running -> "Throttling ${appCount(shownConfig.selectedApps.size)}"
+-                shownConfig.selectedApps.isEmpty() -> "Choose the apps to throttle, then press Start"
+-                else -> "Stopped"
++                running -> "正在限速 ${appCount(shownConfig.selectedApps.size)}"
++                shownConfig.selectedApps.isEmpty() -> "选择要限速的应用，然后点「开始」"
++                else -> "已停止"
+             },
+             style = MaterialTheme.typography.titleMedium,
+         )
+@@ -119,10 +119,10 @@ fun HomeScreen(
+                     verticalAlignment = Alignment.CenterVertically,
+                 ) {
+                     Text(
+-                        text = "Your changes are not applied to the running VPN yet.",
++                        text = "改动尚未应用到正在运行的 VPN",
+                         modifier = Modifier.weight(1f),
+                     )
+-                    Button(onClick = onStartVpn) { Text("Apply") }
++                    Button(onClick = onStartVpn) { Text("应用") }
+                 }
+             }
+         }
+@@ -130,16 +130,16 @@ fun HomeScreen(
+         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+             StatChip(
+                 icon = Icons.Default.KeyboardArrowDown,
+-                label = "Download",
++                label = "下行",
+                 value = formatRate(uiState.networkStats.downloadBytesPerSecond),
+-                caption = "${formatBytes(uiState.networkStats.bytesIn)} total",
++                caption = "共 ${formatBytes(uiState.networkStats.bytesIn)}",
+                 modifier = Modifier.weight(1f),
+             )
+             StatChip(
+                 icon = Icons.Default.KeyboardArrowUp,
+-                label = "Upload",
++                label = "上行",
+                 value = formatRate(uiState.networkStats.uploadBytesPerSecond),
+-                caption = "${formatBytes(uiState.networkStats.bytesOut)} total",
++                caption = "共 ${formatBytes(uiState.networkStats.bytesOut)}",
+                 modifier = Modifier.weight(1f),
+             )
+         }
+@@ -163,9 +163,9 @@ fun HomeScreen(
+ 
+         ConfigCard(
+             title = when {
+-                running && uiState.hasUnappliedChanges -> "Active settings"
++                running && uiState.hasUnappliedChanges -> "生效中参数"
+                 uiState.profileName.isNotBlank() -> uiState.profileName
+-                else -> "Custom"
++                else -> "自定义"
+             },
+             config = shownConfig,
+         )
+@@ -175,8 +175,8 @@ fun HomeScreen(
+         }
+ 
+         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+-            OutlinedButton(onClick = onChooseApps, modifier = Modifier.weight(1f)) { Text("Choose apps") }
+-            OutlinedButton(onClick = onEditSettings, modifier = Modifier.weight(1f)) { Text("Edit settings") }
++            OutlinedButton(onClick = onChooseApps, modifier = Modifier.weight(1f)) { Text("选择应用") }
++            OutlinedButton(onClick = onEditSettings, modifier = Modifier.weight(1f)) { Text("编辑参数") }
+         }
+     }
+ }
+@@ -190,7 +190,7 @@ private fun SimulationCard(
+ ) {
+     Card(modifier = Modifier.fillMaxWidth()) {
+         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-            Text(text = "Simulation", style = MaterialTheme.typography.titleMedium)
++            Text(text = "环境模拟", style = MaterialTheme.typography.titleMedium)
+             Row(
+                 modifier = Modifier
+                     .fillMaxWidth()
+@@ -200,24 +200,24 @@ private fun SimulationCard(
+                 FilterChip(
+                     selected = simulation.network == NetworkOverride.WIFI,
+                     onClick = onToggleWifi,
+-                    label = { Text("Pretend Wi-Fi") },
++                    label = { Text("模拟 Wi-Fi") },
+                 )
+                 FilterChip(
+                     selected = simulation.network == NetworkOverride.MOBILE,
+                     onClick = onToggleMobile,
+-                    label = { Text("Pretend mobile") },
++                    label = { Text("模拟移动网络") },
+                 )
+                 FilterChip(
+                     selected = simulation.pretendScreenOff,
+                     onClick = onToggleScreenOff,
+-                    label = { Text("Pretend screen off") },
++                    label = { Text("模拟息屏") },
+                 )
+             }
+             Text(
+                 text = if (simulation.isActive) {
+-                    "Overrides active — real network and screen updates are ignored for overridden values."
++                    "模拟已生效：被模拟的项将忽略真实的网络与息屏状态"
+                 } else {
+-                    "Test Wi-Fi, mobile-only, or screen-off block rules without changing device settings."
++                    "无需改系统设置即可测试「仅 Wi-Fi」「仅移动数据」「仅息屏」的封禁规则"
+                 },
+                 style = MaterialTheme.typography.bodySmall,
+                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+@@ -245,7 +245,7 @@ private fun PowerButton(running: Boolean, onClick: () -> Unit) {
+                 contentDescription = null,
+                 modifier = Modifier.size(48.dp),
+             )
+-            Text(text = if (running) "Stop" else "Start", style = MaterialTheme.typography.titleMedium)
++            Text(text = if (running) "停止" else "开始", style = MaterialTheme.typography.titleMedium)
+         }
+     }
+ }
+@@ -277,16 +277,16 @@ private fun ConfigCard(title: String, config: ThrottleConfig) {
+     Card(modifier = Modifier.fillMaxWidth()) {
+         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+             Text(text = title, style = MaterialTheme.typography.titleMedium)
+-            ConfigRow("Download limit", formatSpeedLimit(config.downloadSpeedKbps))
+-            ConfigRow("Upload limit", formatSpeedLimit(config.uploadSpeedKbps))
+-            ConfigRow("Latency", formatLatency(config.latencyMs, config.jitterMs))
+-            ConfigRow("Packet loss", formatPacketLoss(config.packetLossPercent))
+-            ConfigRow("Apps", "${config.selectedApps.size} selected")
++            ConfigRow("下行限速", formatSpeedLimit(config.downloadSpeedKbps))
++            ConfigRow("上行限速", formatSpeedLimit(config.uploadSpeedKbps))
++            ConfigRow("延迟", formatLatency(config.latencyMs, config.jitterMs))
++            ConfigRow("丢包", formatPacketLoss(config.packetLossPercent))
++            ConfigRow("应用", "已选 ${config.selectedApps.size} 个")
+             val blockedApps = config.appRules.count { it.block }
+             val ownLimits = config.appRules.count { !it.block && it.throttle != null }
+-            if (blockedApps > 0) ConfigRow("Blocked apps", blockedApps.toString())
+-            if (ownLimits > 0) ConfigRow("Apps with their own limits", ownLimits.toString())
+-            if (config.blockedDomains.isNotEmpty()) ConfigRow("Blocked domains", config.blockedDomains.size.toString())
++            if (blockedApps > 0) ConfigRow("已封禁应用", blockedApps.toString())
++            if (ownLimits > 0) ConfigRow("单独限速的应用", ownLimits.toString())
++            if (config.blockedDomains.isNotEmpty()) ConfigRow("已封禁域名", config.blockedDomains.size.toString())
+         }
+     }
+ }
+@@ -302,7 +302,7 @@ private fun NetworkEventsCard(
+ ) {
+     Card(modifier = Modifier.fillMaxWidth()) {
+         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-            Text(text = "Network events", style = MaterialTheme.typography.titleMedium)
++            Text(text = "网络事件", style = MaterialTheme.typography.titleMedium)
+             if (scenario != null) {
+                 var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                 LaunchedEffect(scenario) {
+@@ -314,26 +314,26 @@ private fun NetworkEventsCard(
+                 val secondsLeft = ((scenario.stepEndsAtMs - now + 999) / 1000).coerceAtLeast(0)
+                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                     Column(modifier = Modifier.weight(1f)) {
+-                        Text(text = "${scenario.stepLabel} — $secondsLeft s left")
++                        Text(text = "${scenario.stepLabel} — 剩余 $secondsLeft 秒")
+                         Text(
+                             text = if (scenario.stepCount > 1) {
+-                                "${scenario.name}, step ${scenario.stepIndex + 1} of ${scenario.stepCount}"
++                                "${scenario.name}，第 ${scenario.stepIndex + 1}/${scenario.stepCount} 步"
+                             } else {
+-                                "Then back to your settings"
++                                "之后回到你的设置"
+                             },
+                             style = MaterialTheme.typography.bodySmall,
+                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                         )
+                     }
+-                    OutlinedButton(onClick = onCancel) { Text("Cancel") }
++                    OutlinedButton(onClick = onCancel) { Text("取消") }
+                 }
+             } else {
+                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+-                    OutlinedButton(onClick = onOffline, modifier = Modifier.weight(1f)) { Text("Offline ${OFFLINE_EVENT_SECONDS} s") }
+-                    OutlinedButton(onClick = onDegrade, modifier = Modifier.weight(1f)) { Text("2G for ${DEGRADE_EVENT_SECONDS} s") }
++                    OutlinedButton(onClick = onOffline, modifier = Modifier.weight(1f)) { Text("断网 ${OFFLINE_EVENT_SECONDS} 秒") }
++                    OutlinedButton(onClick = onDegrade, modifier = Modifier.weight(1f)) { Text("降为 2G ${DEGRADE_EVENT_SECONDS} 秒") }
+                 }
+             }
+-            OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text("Cut all connections") }
++            OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) { Text("切断所有连接") }
+         }
+     }
+ }
+@@ -346,18 +346,18 @@ private const val DEGRADE_EVENT_SECONDS = 60
+ private fun AppTrafficCard(apps: List<AppTraffic>, blockedAttempts: Long) {
+     Card(modifier = Modifier.fillMaxWidth()) {
+         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+-            Text(text = "This session by app", style = MaterialTheme.typography.titleMedium)
++            Text(text = "本次会话按应用", style = MaterialTheme.typography.titleMedium)
+             apps.take(MAX_APPS_SHOWN).forEach { app ->
+                 ConfigRow(app.label, "↓ ${formatBytes(app.bytesIn)}  ↑ ${formatBytes(app.bytesOut)}")
+             }
+             if (apps.size > MAX_APPS_SHOWN) {
+                 Text(
+-                    text = "and ${apps.size - MAX_APPS_SHOWN} more — see Traffic",
++                    text = "还有 ${apps.size - MAX_APPS_SHOWN} 个 — 见「流量」",
+                     style = MaterialTheme.typography.bodySmall,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+             }
+-            if (blockedAttempts > 0) ConfigRow("Blocked connection attempts", blockedAttempts.toString())
++            if (blockedAttempts > 0) ConfigRow("被拦截的连接尝试", blockedAttempts.toString())
+         }
+     }
+ }
+@@ -380,4 +380,4 @@ private fun ConfigRow(label: String, value: String) {
+     }
+ }
+ 
+-private fun appCount(count: Int): String = if (count == 1) "1 app" else "$count apps"
++private fun appCount(count: Int): String = if (count == 1) "1 个应用" else "$count 个应用"
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/LogsScreen.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/LogsScreen.kt
+index 7469844..86801c6 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/LogsScreen.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/LogsScreen.kt
+@@ -50,19 +50,19 @@ fun LogsScreen(viewModel: LogsViewModel) {
+             verticalAlignment = Alignment.CenterVertically,
+         ) {
+             Text(
+-                text = "Tunnel events and errors",
++                text = "隧道事件与错误",
+                 style = MaterialTheme.typography.bodySmall,
+                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+             )
+             OutlinedButton(onClick = viewModel::clear) {
+-                Text("Clear")
++                Text("清空")
+             }
+         }
+ 
+         if (entries.isEmpty()) {
+             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                 Text(
+-                    text = "No logs yet. Start the VPN to see activity.",
++                    text = "还没有日志。启动 VPN 后即可看到活动。",
+                     style = MaterialTheme.typography.bodyMedium,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/ProfilesScreen.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/ProfilesScreen.kt
+index feb9c2d..d5afb72 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/ProfilesScreen.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/ProfilesScreen.kt
+@@ -77,13 +77,13 @@ fun ProfilesScreen(
+         contentPadding = PaddingValues(24.dp),
+         verticalArrangement = Arrangement.spacedBy(12.dp),
+     ) {
+-        item { Text(text = "Profiles", style = MaterialTheme.typography.headlineLarge) }
++        item { Text(text = "配置", style = MaterialTheme.typography.headlineLarge) }
+ 
+-        item { SectionHeader("Saved") }
++        item { SectionHeader("已保存") }
+         if (uiState.savedProfiles.isEmpty()) {
+             item {
+                 Text(
+-                    text = "No saved profiles yet. Tune the sliders in Settings and tap \"Save as profile\".",
++                    text = "还没有保存的配置。在「设置」里调好滑杆后点「存为配置」。",
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+             }
+@@ -100,7 +100,7 @@ fun ProfilesScreen(
+             }
+         }
+ 
+-        item { SectionHeader("Presets") }
++        item { SectionHeader("预设") }
+         items(PresetProfiles.all, key = { "preset-${it.name}" }) { profile ->
+             ProfileCard(
+                 profile = profile,
+@@ -111,11 +111,11 @@ fun ProfilesScreen(
+             )
+         }
+ 
+-        item { SectionHeader("Scenarios") }
++        item { SectionHeader("场景") }
+         item {
+             Text(
+-                text = "A scenario steps through several network conditions while the VPN runs, " +
+-                    "then returns to your settings.",
++                text = "场景会在 VPN 运行期间依次切换多组网络条件，" +
++                    "结束后回到你的设置。",
+                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+             )
+         }
+@@ -141,7 +141,7 @@ fun ProfilesScreen(
+         }
+         item {
+             OutlinedButton(onClick = { scenarioEdit = ScenarioEditRequest(initial = null, isBuiltIn = false) }) {
+-                Text("New scenario")
++                Text("新建场景")
+             }
+         }
+     }
+@@ -186,15 +186,15 @@ private fun ScenarioCard(
+                 )
+                 if (onDelete != null) {
+                     IconButton(onClick = onDelete) {
+-                        Icon(Icons.Default.Delete, contentDescription = "Delete ${scenario.name}")
++                        Icon(Icons.Default.Delete, contentDescription = "删除 ${scenario.name}")
+                     }
+                 }
+             }
+-            Text(text = scenario.steps.joinToString(" → ") { "${it.label} ${it.seconds} s" })
++            Text(text = scenario.steps.joinToString(" → ") { "${it.label} ${it.seconds} 秒" })
+             val totalLabel = if (scenario.effectiveLoopCount > 1) {
+-                "${scenario.totalSeconds} s in total (${scenario.effectiveLoopCount}×)"
++                "共 ${scenario.totalSeconds} 秒（${scenario.effectiveLoopCount} 轮）"
+             } else {
+-                "${scenario.totalSeconds} s in total"
++                "共 ${scenario.totalSeconds} 秒"
+             }
+             Text(
+                 text = totalLabel,
+@@ -204,8 +204,8 @@ private fun ScenarioCard(
+                 modifier = Modifier.padding(top = 8.dp),
+                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+             ) {
+-                Button(onClick = onRun, enabled = canRun) { Text(if (canRun) "Run" else "Start the VPN to run") }
+-                OutlinedButton(onClick = onEdit) { Text(if (isBuiltIn) "Duplicate" else "Edit") }
++                Button(onClick = onRun, enabled = canRun) { Text(if (canRun) "运行" else "启动 VPN 后可运行") }
++                OutlinedButton(onClick = onEdit) { Text(if (isBuiltIn) "复制" else "编辑") }
+             }
+         }
+     }
+@@ -223,7 +223,7 @@ private fun ScenarioEditor(
+         mutableStateOf(
+             when {
+                 initial == null -> ""
+-                isBuiltIn -> "${initial.name} (copy)"
++                isBuiltIn -> "${initial.name}（副本）"
+                 else -> initial.name
+             },
+         )
+@@ -252,14 +252,14 @@ private fun ScenarioEditor(
+             Column {
+                 Text(
+                     when {
+-                        initial == null -> "New scenario"
+-                        isBuiltIn -> "Duplicate scenario"
+-                        else -> "Edit scenario"
++                        initial == null -> "新建场景"
++                        isBuiltIn -> "复制场景"
++                        else -> "编辑场景"
+                     },
+                 )
+                 Text(
+-                    text = if ((loopCount ?: 1) > 1) "$stepSeconds s × $loopCount = $totalSeconds s total"
+-                    else "$totalSeconds s total",
++                    text = if ((loopCount ?: 1) > 1) "$stepSeconds 秒 × $loopCount = 共 $totalSeconds 秒"
++                    else "共 $totalSeconds 秒",
+                     style = MaterialTheme.typography.bodySmall,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+@@ -274,10 +274,10 @@ private fun ScenarioEditor(
+                     OutlinedTextField(
+                         value = name,
+                         onValueChange = { name = it },
+-                        label = { Text("Name") },
++                        label = { Text("名称") },
+                         isError = collidesWithBuiltIn,
+                         supportingText = if (collidesWithBuiltIn) {
+-                            { Text("Choose a new name") }
++                            { Text("请换一个名称") }
+                         } else {
+                             null
+                         },
+@@ -287,7 +287,7 @@ private fun ScenarioEditor(
+                     OutlinedTextField(
+                         value = loopsText,
+                         onValueChange = { loopsText = it.filter(Char::isDigit).take(2) },
+-                        label = { Text("Loops") },
++                        label = { Text("循环次数") },
+                         isError = loopCount == null,
+                         singleLine = true,
+                         modifier = Modifier.weight(0.42f),
+@@ -296,7 +296,7 @@ private fun ScenarioEditor(
+                 steps.forEachIndexed { index, step ->
+                     Row(verticalAlignment = Alignment.CenterVertically) {
+                         Text(
+-                            text = "${index + 1}. ${step.label} (${step.seconds} s)",
++                            text = "${index + 1}. ${step.label}（${step.seconds} 秒）",
+                             modifier = Modifier.weight(1f),
+                         )
+                         IconButton(
+@@ -307,7 +307,7 @@ private fun ScenarioEditor(
+                             enabled = index > 0,
+                             modifier = Modifier.size(32.dp),
+                         ) {
+-                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Move step ${index + 1} up")
++                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "上移第 ${index + 1} 步")
+                         }
+                         IconButton(
+                             onClick = {
+@@ -317,19 +317,19 @@ private fun ScenarioEditor(
+                             enabled = index < steps.lastIndex,
+                             modifier = Modifier.size(32.dp),
+                         ) {
+-                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Move step ${index + 1} down")
++                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "下移第 ${index + 1} 步")
+                         }
+                         IconButton(
+                             onClick = { steps.add(index + 1, step.copy()) },
+                             modifier = Modifier.size(32.dp),
+                         ) {
+-                            Icon(Icons.Default.Add, contentDescription = "Duplicate step ${index + 1}")
++                            Icon(Icons.Default.Add, contentDescription = "复制第 ${index + 1} 步")
+                         }
+                         IconButton(
+                             onClick = { steps.removeAt(index) },
+                             modifier = Modifier.size(32.dp),
+                         ) {
+-                            Icon(Icons.Default.Delete, contentDescription = "Remove step ${index + 1}")
++                            Icon(Icons.Default.Delete, contentDescription = "删除第 ${index + 1} 步")
+                         }
+                     }
+                 }
+@@ -348,13 +348,13 @@ private fun ScenarioEditor(
+                     OutlinedTextField(
+                         value = seconds,
+                         onValueChange = { seconds = it.filter(Char::isDigit).take(4) },
+-                        label = { Text("Seconds") },
++                        label = { Text("时长（秒）") },
+                         singleLine = true,
+                         modifier = Modifier.weight(0.6f),
+                     )
+                 }
+                 OutlinedButton(onClick = { duration?.let { steps.add(selected.asStep(it)) } }, enabled = duration != null) {
+-                    Text("Add step")
++                    Text("添加步骤")
+                 }
+             }
+         },
+@@ -362,9 +362,9 @@ private fun ScenarioEditor(
+             TextButton(
+                 onClick = { onSave(Scenario(trimmedName, steps.toList(), loopCount ?: 1)) },
+                 enabled = trimmedName.isNotEmpty() && !collidesWithBuiltIn && steps.isNotEmpty() && loopCount != null,
+-            ) { Text(if (saveAsNew) "Save as new" else "Save") }
++            ) { Text(if (saveAsNew) "另存为新场景" else "保存") }
+         },
+-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
++        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+     )
+ }
+ 
+@@ -435,21 +435,21 @@ private fun ProfileCard(
+                 )
+                 if (onDelete != null) {
+                     IconButton(onClick = onDelete) {
+-                        Icon(Icons.Default.Delete, contentDescription = "Delete ${profile.name}")
++                        Icon(Icons.Default.Delete, contentDescription = "删除 ${profile.name}")
+                     }
+                 }
+             }
+             Text(text = "↓ ${formatSpeedLimit(profile.downloadSpeedKbps)} · ↑ ${formatSpeedLimit(profile.uploadSpeedKbps)}")
+             Text(
+-                text = "${formatLatency(profile.latencyMs, profile.jitterMs)} latency · " +
+-                    "${formatPacketLoss(profile.packetLossPercent)} loss",
++                text = "延迟 ${formatLatency(profile.latencyMs, profile.jitterMs)} · " +
++                    "丢包 ${formatPacketLoss(profile.packetLossPercent)}",
+             )
+             if (!profile.isPreset) {
+                 Text(
+                     text = if (profile.selectedAppPackages.isEmpty()) {
+-                        "Keeps the currently selected apps"
++                        "沿用当前选中的应用"
+                     } else {
+-                        "${profile.selectedAppPackages.size} app(s)"
++                        "${profile.selectedAppPackages.size} 个应用"
+                     },
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                 )
+@@ -458,8 +458,8 @@ private fun ProfileCard(
+                 modifier = Modifier.padding(top = 8.dp, end = 8.dp),
+                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+             ) {
+-                OutlinedButton(onClick = onLoad, enabled = !isLoaded) { Text(if (isLoaded) "Loaded" else "Load") }
+-                Button(onClick = onStart) { Text("Start") }
++                OutlinedButton(onClick = onLoad, enabled = !isLoaded) { Text(if (isLoaded) "已加载" else "加载") }
++                Button(onClick = onStart) { Text("开始") }
+             }
+         }
+     }
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/SettingsScreen.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/SettingsScreen.kt
+index fdc1e24..3d440ed 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/SettingsScreen.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/SettingsScreen.kt
+@@ -61,10 +61,10 @@ fun SettingsScreen(
+             .padding(24.dp),
+         verticalArrangement = Arrangement.spacedBy(16.dp),
+     ) {
+-        Text(text = "Settings", style = MaterialTheme.typography.headlineLarge)
++        Text(text = "设置", style = MaterialTheme.typography.headlineLarge)
+ 
+         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+-            Text(text = "Quick presets", style = MaterialTheme.typography.titleSmall)
++            Text(text = "快捷预设", style = MaterialTheme.typography.titleSmall)
+             Row(
+                 modifier = Modifier.horizontalScroll(rememberScrollState()),
+                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+@@ -80,37 +80,37 @@ fun SettingsScreen(
+         }
+ 
+         SliderControl(
+-            label = "Download speed",
++            label = "下行速度",
+             valueText = formatSpeedLimit(config.downloadSpeedKbps),
+             value = SpeedScale.toPosition(config.downloadSpeedKbps),
+             onValueChange = { viewModel.updateDownloadSpeed(SpeedScale.toKbps(it)) },
+             valueRange = 0f..1f,
+         )
+         SliderControl(
+-            label = "Upload speed",
++            label = "上行速度",
+             valueText = formatSpeedLimit(config.uploadSpeedKbps),
+             value = SpeedScale.toPosition(config.uploadSpeedKbps),
+             onValueChange = { viewModel.updateUploadSpeed(SpeedScale.toKbps(it)) },
+             valueRange = 0f..1f,
+         )
+         SliderControl(
+-            label = "Latency",
++            label = "延迟",
+             valueText = "${config.latencyMs} ms",
+             value = config.latencyMs.toFloat(),
+             onValueChange = { viewModel.updateLatency(it.roundToInt()) },
+             valueRange = 0f..MAX_LATENCY_MS,
+-            supportingText = "Delay added to every round trip",
++            supportingText = "每次往返额外增加的延迟",
+         )
+         SliderControl(
+-            label = "Jitter",
++            label = "抖动",
+             valueText = "± ${config.jitterMs} ms",
+             value = config.jitterMs.toFloat(),
+             onValueChange = { viewModel.updateJitter(it.roundToInt()) },
+             valueRange = 0f..MAX_JITTER_MS,
+-            supportingText = "Random variation of the latency",
++            supportingText = "延迟的随机波动幅度",
+         )
+         SliderControl(
+-            label = "Packet loss",
++            label = "丢包率",
+             valueText = formatPacketLoss(config.packetLossPercent),
+             value = config.packetLossPercent,
+             onValueChange = { viewModel.updatePacketLoss((it * 10).roundToInt() / 10f) },
+@@ -130,7 +130,7 @@ fun SettingsScreen(
+ 
+         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+             OutlinedButton(onClick = { showSaveDialog = true }, modifier = Modifier.weight(1f)) {
+-                Text("Save as profile")
++                Text("存为配置")
+             }
+             Button(
+                 onClick = onStartVpn,
+@@ -139,9 +139,9 @@ fun SettingsScreen(
+             ) {
+                 Text(
+                     when {
+-                        !uiState.isVpnRunning -> "Start throttling"
+-                        uiState.hasUnappliedChanges -> "Apply changes"
+-                        else -> "Applied"
++                        !uiState.isVpnRunning -> "开始限速"
++                        uiState.hasUnappliedChanges -> "应用改动"
++                        else -> "已应用"
+                     },
+                 )
+             }
+@@ -179,16 +179,16 @@ private fun ShareSetup(onExport: (android.net.Uri) -> Unit, onImport: (android.n
+     }
+ 
+     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+-        Text(text = "Share this setup", style = MaterialTheme.typography.titleSmall)
++        Text(text = "共享这套设置", style = MaterialTheme.typography.titleSmall)
+         Text(
+-            text = "Saves the settings, app rules, blocked domains, profiles and scenarios to a file. " +
+-                "Importing replaces the current settings and rules and adds the file's profiles and scenarios.",
++            text = "把参数、应用规则、封禁域名、配置和场景保存到一个文件里。" +
++                "导入会替换当前的参数与规则，并加入文件中的配置和场景。",
+             style = MaterialTheme.typography.bodySmall,
+             color = MaterialTheme.colorScheme.onSurfaceVariant,
+         )
+         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+-            OutlinedButton(onClick = { exporter.launch("app-throttler-setup.json") }) { Text("Export") }
+-            OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("Import") }
++            OutlinedButton(onClick = { exporter.launch("app-throttler-setup.json") }) { Text("导出") }
++            OutlinedButton(onClick = { importer.launch(arrayOf("application/json", "text/plain", "*/*")) }) { Text("导入") }
+         }
+     }
+ }
+@@ -212,17 +212,17 @@ private fun BlockedDomains(
+             horizontalArrangement = Arrangement.SpaceBetween,
+         ) {
+             Text(
+-                text = if (domains.isEmpty()) "Blocked domains" else "Blocked domains (${domains.size})",
++                text = if (domains.isEmpty()) "封禁域名" else "封禁域名（${domains.size}）",
+                 style = MaterialTheme.typography.titleSmall,
+                 modifier = Modifier.weight(1f),
+             )
+             OutlinedButton(onClick = { importer.launch(arrayOf("text/plain", "text/*", "*/*")) }) {
+-                Text("Import")
++                Text("导入")
+             }
+         }
+         Text(
+-            text = "Selected apps cannot reach these domains or their subdomains. " +
+-                "Apps that use encrypted DNS and hide the host name can get around this.",
++            text = "选中的应用无法访问这些域名及其子域。" +
++                "使用加密 DNS 隐藏主机名的应用可以绕过此限制。",
+             style = MaterialTheme.typography.bodySmall,
+             color = MaterialTheme.colorScheme.onSurfaceVariant,
+         )
+@@ -234,19 +234,19 @@ private fun BlockedDomains(
+                 placeholder = { Text("example.com") },
+                 singleLine = true,
+             )
+-            Button(onClick = { if (onAdd(input)) input = "" }, enabled = input.isNotBlank()) { Text("Add") }
++            Button(onClick = { if (onAdd(input)) input = "" }, enabled = input.isNotBlank()) { Text("添加") }
+         }
+         domains.take(MAX_VISIBLE_BLOCKED_DOMAINS).forEach { domain ->
+             Row(verticalAlignment = Alignment.CenterVertically) {
+                 Text(text = domain, modifier = Modifier.weight(1f))
+                 IconButton(onClick = { onRemove(domain) }) {
+-                    Icon(Icons.Default.Close, contentDescription = "Remove $domain")
++                    Icon(Icons.Default.Close, contentDescription = "删除 $domain")
+                 }
+             }
+         }
+         if (domains.size > MAX_VISIBLE_BLOCKED_DOMAINS) {
+             Text(
+-                text = "Showing first $MAX_VISIBLE_BLOCKED_DOMAINS of ${domains.size} blocked domains",
++                text = "共 ${domains.size} 个封禁域名，仅显示前 $MAX_VISIBLE_BLOCKED_DOMAINS 个",
+                 style = MaterialTheme.typography.bodySmall,
+                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+             )
+@@ -262,21 +262,21 @@ private fun ImportDomainsDialog(
+ ) {
+     AlertDialog(
+         onDismissRequest = onDismiss,
+-        title = { Text("Import blocked domains") },
++        title = { Text("导入封禁域名") },
+         text = {
+             Text(
+                 if (result.toAdd.isEmpty()) {
+-                    "No new domains to import (${result.skipped} skipped)."
++                    "没有可导入的新域名（跳过 ${result.skipped} 个）。"
+                 } else {
+-                    "Ready to add ${result.toAdd.size} domains (${result.skipped} skipped)."
++                    "准备添加 ${result.toAdd.size} 个域名（跳过 ${result.skipped} 个）。"
+                 },
+             )
+         },
+         confirmButton = {
+-            TextButton(onClick = onConfirm, enabled = result.toAdd.isNotEmpty()) { Text("Import") }
++            TextButton(onClick = onConfirm, enabled = result.toAdd.isNotEmpty()) { Text("导入") }
+         },
+         dismissButton = {
+-            TextButton(onClick = onDismiss) { Text("Cancel") }
++            TextButton(onClick = onDismiss) { Text("取消") }
+         },
+     )
+ }
+@@ -293,23 +293,23 @@ private fun SaveProfileDialog(
+ 
+     AlertDialog(
+         onDismissRequest = onDismiss,
+-        title = { Text("Save profile") },
++        title = { Text("保存配置") },
+         text = {
+             OutlinedTextField(
+                 value = name,
+                 onValueChange = { name = it },
+-                label = { Text("Profile name") },
++                label = { Text("配置名称") },
+                 singleLine = true,
+                 supportingText = {
+-                    if (trimmed in existingNames) Text("Replaces the saved profile with this name")
++                    if (trimmed in existingNames) Text("将覆盖同名的已保存配置")
+                 },
+             )
+         },
+         confirmButton = {
+-            TextButton(onClick = { onSave(trimmed) }, enabled = trimmed.isNotEmpty()) { Text("Save") }
++            TextButton(onClick = { onSave(trimmed) }, enabled = trimmed.isNotEmpty()) { Text("保存") }
+         },
+         dismissButton = {
+-            TextButton(onClick = onDismiss) { Text("Cancel") }
++            TextButton(onClick = onDismiss) { Text("取消") }
+         },
+     )
+ }
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/TrafficScreen.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/TrafficScreen.kt
+index da96195..01a779c 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/TrafficScreen.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/ui/screens/TrafficScreen.kt
+@@ -38,14 +38,14 @@ fun TrafficScreen(
+             .padding(contentPadding),
+     ) {
+         Text(
+-            text = "Traffic",
++            text = "流量",
+             style = MaterialTheme.typography.headlineLarge,
+             modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 8.dp),
+         )
+         TabRow(selectedTabIndex = tab) {
+-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Connections") })
+-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("History") })
+-            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("Logs") })
++            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("连接") })
++            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("记录") })
++            Tab(selected = tab == 2, onClick = { tab = 2 }, text = { Text("日志") })
+         }
+         Column(modifier = Modifier.padding(top = 8.dp)) {
+             when (tab) {
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/viewmodel/AppListViewModel.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/viewmodel/AppListViewModel.kt
+index 21acc7c..cc4d4b8 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/viewmodel/AppListViewModel.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/viewmodel/AppListViewModel.kt
+@@ -13,8 +13,8 @@ import kotlinx.coroutines.launch
+ import javax.inject.Inject
+ 
+ enum class AppSortOrder(val label: String) {
+-    NAME("Name"),
+-    SELECTED_FIRST("Selected first"),
++    NAME("名称"),
++    SELECTED_FIRST("已选优先"),
+ }
+ 
+ data class AppListUiState(
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/viewmodel/VpnControlViewModel.kt b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/viewmodel/VpnControlViewModel.kt
+index 1ce4a58..6a27548 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/presentation/viewmodel/VpnControlViewModel.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/presentation/viewmodel/VpnControlViewModel.kt
+@@ -147,7 +147,7 @@ class VpnControlViewModel @Inject constructor(
+     fun startCurrentVpn() {
+         val config = uiState.value.currentConfig
+         if (config.selectedApps.isEmpty()) {
+-            showMessage("Select at least one app to throttle")
++            showMessage("请至少选择一个要限速的应用")
+             return
+         }
+         val permissionIntent = controller.consentIntent()
+@@ -167,7 +167,7 @@ class VpnControlViewModel @Inject constructor(
+         if (granted) {
+             startCurrentVpn()
+         } else {
+-            showMessage("VPN permission is required to throttle apps")
++            showMessage("限速需要 VPN 权限")
+         }
+     }
+ 
+@@ -181,7 +181,7 @@ class VpnControlViewModel @Inject constructor(
+ 
+     fun runScenario(scenario: Scenario) {
+         if (!uiState.value.isVpnRunning) {
+-            showMessage("Start the VPN first")
++            showMessage("请先启动 VPN")
+             return
+         }
+         controller.runScenario(scenario)
+@@ -214,18 +214,18 @@ class VpnControlViewModel @Inject constructor(
+ 
+     fun resetConnections() {
+         controller.resetConnections()
+-        showMessage("All connections were reset")
++        showMessage("已重置所有连接")
+     }
+ 
+     fun saveScenario(scenario: Scenario) {
+         if (scenario.name.isBlank() || scenario.steps.isEmpty()) return
+         scenarioRepository.save(scenario.copy(name = scenario.name.trim()))
+-        showMessage("Saved scenario \"${scenario.name.trim()}\"")
++        showMessage("已保存场景「${scenario.name.trim()}」")
+     }
+ 
+     fun deleteScenario(scenario: Scenario) {
+         scenarioRepository.delete(scenario.name)
+-        showMessage("Deleted scenario \"${scenario.name}\"")
++        showMessage("已删除场景「${scenario.name}」")
+     }
+ 
+     // --- Rules created from the connections list ---
+@@ -262,7 +262,7 @@ class VpnControlViewModel @Inject constructor(
+                     context.contentResolver.openOutputStream(destination)!!.use { it.write(gson.toJson(bundle).toByteArray()) }
+                 }.isSuccess
+             }
+-            showMessage(if (ok) "Setup exported" else "Could not write the file")
++            showMessage(if (ok) "设置已导出" else "写入文件失败")
+         }
+     }
+ 
+@@ -278,7 +278,7 @@ class VpnControlViewModel @Inject constructor(
+             // Gson leaves fields that are missing from the file as null, whatever Kotlin says.
+             @Suppress("SENSELESS_COMPARISON")
+             if (bundle == null || bundle.config == null || bundle.config.selectedApps == null) {
+-                showMessage("That file is not an App Throttler setup")
++                showMessage("该文件不是 App Throttler 的设置文件")
+                 return@launch
+             }
+             val existing = uiState.value.savedProfiles.associateBy { it.name }
+@@ -293,7 +293,7 @@ class VpnControlViewModel @Inject constructor(
+                 blockedDomains = (bundle.config.blockedDomains as List<String>?).orEmpty(),
+             )
+             updateState { it.copy(currentConfig = config, profileName = (bundle.profileName as String?).orEmpty()) }
+-            showMessage("Setup imported")
++            showMessage("设置已导入")
+         }
+     }
+ 
+@@ -385,7 +385,7 @@ class VpnControlViewModel @Inject constructor(
+     fun addBlockedDomain(input: String): Boolean {
+         val domain = FlowPolicy.normalizeDomain(input)
+         if (domain == null || '.' !in domain) {
+-            showMessage("Enter a domain such as example.com")
++            showMessage("请输入域名，例如 example.com")
+             return false
+         }
+         updateState { state ->
+@@ -412,7 +412,7 @@ class VpnControlViewModel @Inject constructor(
+                 }.getOrNull()
+             }
+             if (result == null) {
+-                showMessage("Could not read blocklist file")
++                showMessage("读取封禁列表文件失败")
+                 return@launch
+             }
+             _uiState.update { it.copy(pendingDomainImport = result) }
+@@ -431,7 +431,7 @@ class VpnControlViewModel @Inject constructor(
+                 pendingDomainImport = null,
+             )
+         }
+-        showMessage("Added ${pending.toAdd.size}, skipped ${pending.skipped}")
++        showMessage("已添加 ${pending.toAdd.size} 个，跳过 ${pending.skipped} 个")
+     }
+ 
+     fun dismissBlockedDomainsImport() {
+@@ -483,7 +483,7 @@ class VpnControlViewModel @Inject constructor(
+                 ),
+             )
+             updateState { it.copy(profileName = profileName) }
+-            showMessage("Saved profile \"$profileName\"")
++            showMessage("已保存配置「${profileName}」")
+         }
+     }
+ 
+@@ -492,13 +492,13 @@ class VpnControlViewModel @Inject constructor(
+             profileRepository.delete(profile.id)
+             // The editor keeps its values but no longer corresponds to a saved profile.
+             updateState { if (it.profileName == profile.name) it.copy(profileName = "") else it }
+-            showMessage("Deleted profile \"${profile.name}\"")
++            showMessage("已删除配置「${profile.name}」")
+         }
+     }
+ 
+     private fun startThrottleService(config: ThrottleConfig) {
+         if (!controller.start(config)) {
+-            showMessage("Could not start the VPN — see Logs")
++            showMessage("启动 VPN 失败 — 详见「日志」")
+             return
+         }
+         // The service reports success through activeConfig; surface it if that never happens.
+@@ -507,7 +507,7 @@ class VpnControlViewModel @Inject constructor(
+             val started = withTimeoutOrNull(START_TIMEOUT_MS) {
+                 ThrottleVpnService.activeConfig.first { it == config }
+             }
+-            if (started == null) showMessage("Could not start the VPN — see Logs")
++            if (started == null) showMessage("启动 VPN 失败 — 详见「日志」")
+         }
+     }
+ 
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/ui/navigation/NavRoutes.kt b/app/src/main/kotlin/com/rangandale/appthrottler/ui/navigation/NavRoutes.kt
+index e50d784..4164a19 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/ui/navigation/NavRoutes.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/ui/navigation/NavRoutes.kt
+@@ -9,11 +9,11 @@ import androidx.compose.material.icons.filled.Star
+ import androidx.compose.ui.graphics.vector.ImageVector
+ 
+ sealed class NavRoute(val route: String, val title: String, val icon: ImageVector) {
+-    data object Home : NavRoute("home", "Home", Icons.Default.Home)
+-    data object Apps : NavRoute("apps", "Apps", Icons.AutoMirrored.Filled.List)
+-    data object Settings : NavRoute("settings", "Settings", Icons.Default.Settings)
+-    data object Profiles : NavRoute("profiles", "Profiles", Icons.Default.Star)
+-    data object Traffic : NavRoute("traffic", "Traffic", Icons.Default.Info)
++    data object Home : NavRoute("home", "首页", Icons.Default.Home)
++    data object Apps : NavRoute("apps", "应用", Icons.AutoMirrored.Filled.List)
++    data object Settings : NavRoute("settings", "设置", Icons.Default.Settings)
++    data object Profiles : NavRoute("profiles", "配置", Icons.Default.Star)
++    data object Traffic : NavRoute("traffic", "流量", Icons.Default.Info)
+ 
+     companion object {
+         val bottomBarRoutes: List<NavRoute>
+diff --git a/app/src/main/kotlin/com/rangandale/appthrottler/vpn/flow/FlowPolicy.kt b/app/src/main/kotlin/com/rangandale/appthrottler/vpn/flow/FlowPolicy.kt
+index 92b4339..10d72a9 100644
+--- a/app/src/main/kotlin/com/rangandale/appthrottler/vpn/flow/FlowPolicy.kt
++++ b/app/src/main/kotlin/com/rangandale/appthrottler/vpn/flow/FlowPolicy.kt
+@@ -80,12 +80,12 @@ class FlowPolicy(
+         if (!rule.block) return null
+         if (rule.onlyWhenScreenOff && screenOn) return null
+         val networkReason = when {
+-            onWifi -> if (!rule.blockOnWifi) return null else if (!rule.blockOnMobile) "App blocked on Wi-Fi (Wi-Fi-only)" else "App blocked on Wi-Fi"
+-            onMobile -> if (!rule.blockOnMobile) return null else if (!rule.blockOnWifi) "App blocked on mobile (mobile-only)" else "App blocked on mobile"
++            onWifi -> if (!rule.blockOnWifi) return null else if (!rule.blockOnMobile) "Wi-Fi 下封禁（仅 Wi-Fi）" else "Wi-Fi 下封禁"
++            onMobile -> if (!rule.blockOnMobile) return null else if (!rule.blockOnWifi) "移动数据下封禁（仅移动数据）" else "移动数据下封禁"
+             // Some other transport (e.g. Ethernet): block only apps that are blocked everywhere.
+-            else -> if (rule.blockOnWifi && rule.blockOnMobile) "App blocked on this network" else return null
++            else -> if (rule.blockOnWifi && rule.blockOnMobile) "当前网络下封禁" else return null
+         }
+-        return if (rule.onlyWhenScreenOff) "$networkReason while screen was off" else networkReason
++        return if (rule.onlyWhenScreenOff) "${networkReason}（息屏时）" else networkReason
+     }
+ 
+     /** Whether [hostname] is a blocked domain or a subdomain of one. */
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 0d3378e..61ed846 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,16 +1,16 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+     <string name="app_name">App Throttler</string>
+-    <string name="notification_channel">Throttling status</string>
+-    <string name="notification_title">App Throttler is running</string>
+-    <string name="notification_text">Selected apps are being throttled</string>
++    <string name="notification_channel">限速状态</string>
++    <string name="notification_title">App Throttler 正在运行</string>
++    <string name="notification_text">选中的应用正在限速</string>
+     <string name="notification_status">%1$s · ↓ %2$s/s ↑ %3$s/s</string>
+-    <string name="notification_pause">Pause</string>
+-    <string name="notification_resume">Resume</string>
+-    <string name="notification_paused">Paused</string>
+-    <string name="notification_profile_custom">Custom</string>
+-    <string name="notification_stop">Stop</string>
+-    <string name="tile_label">Throttle</string>
+-    <string name="shortcut_start">Start throttling</string>
+-    <string name="shortcut_stop">Stop throttling</string>
++    <string name="notification_pause">暂停</string>
++    <string name="notification_resume">继续</string>
++    <string name="notification_paused">已暂停</string>
++    <string name="notification_profile_custom">自定义</string>
++    <string name="notification_stop">停止</string>
++    <string name="tile_label">弱网限速</string>
++    <string name="shortcut_start">开始限速</string>
++    <string name="shortcut_stop">停止限速</string>
+ </resources>
+diff --git a/app/src/test/kotlin/com/rangandale/appthrottler/presentation/ui/FormattersTest.kt b/app/src/test/kotlin/com/rangandale/appthrottler/presentation/ui/FormattersTest.kt
+index a9e535c..55ae8ad 100644
+--- a/app/src/test/kotlin/com/rangandale/appthrottler/presentation/ui/FormattersTest.kt
++++ b/app/src/test/kotlin/com/rangandale/appthrottler/presentation/ui/FormattersTest.kt
+@@ -51,7 +51,7 @@ class FormattersTest {
+ 
+     @Test
+     fun `formatting`() {
+-        assertEquals("Unlimited", formatSpeedLimit(0))
++        assertEquals("不限速", formatSpeedLimit(0))
+         assertEquals("40 kbps", formatSpeedLimit(40))
+         assertEquals("1 Mbps", formatSpeedLimit(1_000))
+         assertEquals("10.2 Mbps", formatSpeedLimit(10_240))
+@@ -61,14 +61,14 @@ class FormattersTest {
+         assertEquals("300 ms ± 50 ms", formatLatency(300, 50))
+         assertEquals("20 ms", formatLatency(20, 0))
+         assertEquals("0.5%", formatPacketLoss(0.5f))
+-        assertEquals("45s", formatDuration(45_000L))
+-        assertEquals("2m 5s", formatDuration(125_000L))
+-        assertEquals("1h 1m 1s", formatDuration(3_661_000L))
++        assertEquals("45 秒", formatDuration(45_000L))
++        assertEquals("2 分 5 秒", formatDuration(125_000L))
++        assertEquals("1 小时 1 分 1 秒", formatDuration(3_661_000L))
+         assertEquals("+1.5 KB", formatSignedBytes(1_500L))
+         assertEquals("-500 B", formatSignedBytes(-500L))
+         assertEquals("0 B", formatSignedBytes(0L))
+-        assertEquals("+5s", formatSignedDuration(5_000L))
+-        assertEquals("-10s", formatSignedDuration(-10_000L))
++        assertEquals("+5 秒", formatSignedDuration(5_000L))
++        assertEquals("-10 秒", formatSignedDuration(-10_000L))
+         assertEquals("+3", formatSignedCount(3L))
+         assertEquals("-2", formatSignedCount(-2L))
+     }
+diff --git a/app/src/test/kotlin/com/rangandale/appthrottler/vpn/flow/FlowHelpersTest.kt b/app/src/test/kotlin/com/rangandale/appthrottler/vpn/flow/FlowHelpersTest.kt
+index c1a2646..4e3b9a9 100644
+--- a/app/src/test/kotlin/com/rangandale/appthrottler/vpn/flow/FlowHelpersTest.kt
++++ b/app/src/test/kotlin/com/rangandale/appthrottler/vpn/flow/FlowHelpersTest.kt
+@@ -142,14 +142,14 @@ class FlowHelpersTest {
+         assertNull(mobileOnly.blockReason(1))
+         mobileOnly.onWifi = false
+         mobileOnly.onMobile = true
+-        assertEquals("App blocked on mobile (mobile-only)", mobileOnly.blockReason(1))
++        assertEquals("移动数据下封禁（仅移动数据）", mobileOnly.blockReason(1))
+ 
+         val screenOff = FlowPolicy(mapOf(2 to AppRule("app2", block = true, onlyWhenScreenOff = true)))
+         screenOff.onWifi = true
+         screenOff.screenOn = true
+         assertNull(screenOff.blockReason(2))
+         screenOff.screenOn = false
+-        assertEquals("App blocked on Wi-Fi while screen was off", screenOff.blockReason(2))
++        assertEquals("Wi-Fi 下封禁（息屏时）", screenOff.blockReason(2))
+     }
+ 
+     @Test
+@@ -216,18 +216,18 @@ class FlowHelpersTest {
+ 
+         // Pretend mobile while real network is Wi-Fi -> mobile-only app is blocked.
+         policy.overrides = SimulationOverrides(network = NetworkOverride.MOBILE, pretendScreenOff = false)
+-        assertEquals("App blocked on mobile (mobile-only)", policy.blockReason(1))
++        assertEquals("移动数据下封禁（仅移动数据）", policy.blockReason(1))
+ 
+         // Real network callback arrives while override is active -> ignored.
+         policy.updateRealNetwork(onWifi = true, onMobile = false)
+-        assertEquals("App blocked on mobile (mobile-only)", policy.blockReason(1))
++        assertEquals("移动数据下封禁（仅移动数据）", policy.blockReason(1))
+ 
+         // Pretend screen off while real screen is on -> screen-off rule triggers.
+         policy.overrides = SimulationOverrides(network = NetworkOverride.WIFI, pretendScreenOff = true)
+         assertNull(policy.blockReason(1))
+-        assertEquals("App blocked on Wi-Fi while screen was off", policy.blockReason(2))
++        assertEquals("Wi-Fi 下封禁（息屏时）", policy.blockReason(2))
+         policy.updateRealScreen(screenOn = true)
+-        assertEquals("App blocked on Wi-Fi while screen was off", policy.blockReason(2))
++        assertEquals("Wi-Fi 下封禁（息屏时）", policy.blockReason(2))
+ 
+         // Clearing overrides restores real Wi-Fi + screen-on state.
+         policy.overrides = SimulationOverrides()
+diff --git a/app/src/test/kotlin/com/rangandale/appthrottler/vpn/forward/ForwarderTest.kt b/app/src/test/kotlin/com/rangandale/appthrottler/vpn/forward/ForwarderTest.kt
+index e897f80..f261f43 100644
+--- a/app/src/test/kotlin/com/rangandale/appthrottler/vpn/forward/ForwarderTest.kt
++++ b/app/src/test/kotlin/com/rangandale/appthrottler/vpn/forward/ForwarderTest.kt
+@@ -596,7 +596,7 @@ class ForwarderTest {
+         assertEquals(FlowState.BLOCKED, blocked.state)
+         assertEquals(2, blocked.attempts)
+         assertEquals(2L, FlowRegistry.totalBlockedAttempts)
+-        assertEquals("App blocked on Wi-Fi", blocked.blockReason)
++        assertEquals("Wi-Fi 下封禁", blocked.blockReason)
+     }
+ 
+     @Test
+@@ -611,7 +611,7 @@ class ForwarderTest {
+ 
+         val blocked = FlowRegistry.snapshot().single()
+         assertEquals(FlowState.BLOCKED, blocked.state)
+-        assertEquals("App blocked on mobile (mobile-only)", blocked.blockReason)
++        assertEquals("移动数据下封禁（仅移动数据）", blocked.blockReason)
+     }
+ 
+     @Test
+@@ -685,7 +685,7 @@ class ForwarderTest {
+         assertTrue(runCatching { server.receive(DatagramPacket(ByteArray(8), 8)) }.isFailure)
+         val blocked = FlowRegistry.snapshot().single()
+         assertEquals(FlowState.BLOCKED, blocked.state)
+-        assertEquals("App blocked on Wi-Fi", blocked.blockReason)
++        assertEquals("Wi-Fi 下封禁", blocked.blockReason)
+     }
+ 
+     @Test
