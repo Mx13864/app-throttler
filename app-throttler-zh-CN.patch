@@ -1564,10 +1564,16 @@ index 0d3378e..61ed846 100644
 +    <string name="shortcut_stop">停止限速</string>
  </resources>
 diff --git a/app/src/test/kotlin/com/rangandale/appthrottler/presentation/ui/FormattersTest.kt b/app/src/test/kotlin/com/rangandale/appthrottler/presentation/ui/FormattersTest.kt
-index a9e535c..55ae8ad 100644
+index a9e535c..b819605 100644
 --- a/app/src/test/kotlin/com/rangandale/appthrottler/presentation/ui/FormattersTest.kt
 +++ b/app/src/test/kotlin/com/rangandale/appthrottler/presentation/ui/FormattersTest.kt
-@@ -51,7 +51,7 @@ class FormattersTest {
+@@ -46,12 +46,12 @@ class FormattersTest {
+         val scenario = com.rangandale.appthrottler.domain.model.BuiltInScenarios.elevator
+         assertEquals(50, scenario.totalSeconds)
+         assertEquals(100f, scenario.steps[1].params.packetLossPercent)
+-        assertEquals("Offline", scenario.steps[1].label)
++        assertEquals("离线", scenario.steps[1].label)
+     }
  
      @Test
      fun `formatting`() {
